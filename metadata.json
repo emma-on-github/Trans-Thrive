@@ -1,0 +1,6 @@
+{
+  "name": "Trans Thrive",
+  "description": "An uplifting, privacy-first monthly magazine curating positive news, community milestones, art, and everyday trans joy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
