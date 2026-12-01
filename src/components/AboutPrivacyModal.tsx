@@ -1,4 +1,4 @@
-import { ExternalLink, Mail, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { ExternalLink, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useEffect } from 'react';
 import type { EditionMetadata } from '../types/feed';
 
@@ -8,20 +8,7 @@ interface AboutPrivacyModalProps {
   onClose: () => void;
 }
 
-const CONTACT_LINKS = [
-  {
-    label: 'LinkedIn',
-    href: 'https://www.linkedin.com/in/emmahicks01',
-  },
-  {
-    label: 'myGwork',
-    href: 'https://www.mygwork.com/en/members/professionals/emma-hicks/detail',
-  },
-  {
-    label: 'Personal Website',
-    href: 'https://emma-on-github.github.io/',
-  },
-] as const;
+const EMMA_LINKEDIN_URL = 'https://www.linkedin.com/in/emmahicks01';
 
 export function AboutPrivacyModal({ isOpen, edition, onClose }: AboutPrivacyModalProps) {
   useEffect(() => {
@@ -118,30 +105,20 @@ export function AboutPrivacyModal({ isOpen, edition, onClose }: AboutPrivacyModa
             </p>
           </div>
 
-          <div className="pt-5 border-t border-stone-200 space-y-3">
-            <div className="flex items-center gap-2 text-stone-900 font-semibold">
-              <Mail className="w-4 h-4 text-[#14532D] shrink-0" aria-hidden="true" />
-              <h3>Creator &amp; Contact Details</h3>
-            </div>
-            <p>
-              Trans Thrive was created by <strong>Emma Hicks</strong>. You can connect or
-              view more work via the links below:
+          <div className="pt-5 border-t border-stone-200">
+            <p className="text-stone-900 font-semibold">
+              Trans Thrive created by{' '}
+              <a
+                href={EMMA_LINKEDIN_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Emma Hicks on LinkedIn"
+                className="inline-flex items-center gap-1 text-[#14532D] hover:text-[#0F3F22] underline decoration-[#14532D]/40 underline-offset-4 transition-colors"
+              >
+                <span>Emma Hicks</span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </a>
             </p>
-            <ul className="space-y-2 pt-1">
-              {CONTACT_LINKS.map((item) => (
-                <li key={item.href}>
-                  <a
-                    href={item.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 text-sm font-medium text-[#14532D] hover:text-[#0F3F22] underline decoration-[#14532D]/35 underline-offset-4 transition-colors"
-                  >
-                    <span>{item.label}</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  </a>
-                </li>
-              ))}
-            </ul>
           </div>
         </div>
 

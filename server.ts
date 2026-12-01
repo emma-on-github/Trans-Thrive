@@ -23,12 +23,22 @@ async function startServer(): Promise<void> {
       },
       {
         setHeader: (name: string, value: string) => {
+          if (!isProd && name.toLowerCase() === 'cache-control') {
+            res.setHeader('Cache-Control', 'no-store');
+            return;
+          }
           res.setHeader(name, value);
         },
         status: (code: number) => {
           res.status(code);
           return {
-            setHeader: (name: string, value: string) => res.setHeader(name, value),
+            setHeader: (name: string, value: string) => {
+              if (!isProd && name.toLowerCase() === 'cache-control') {
+                res.setHeader('Cache-Control', 'no-store');
+                return;
+              }
+              res.setHeader(name, value);
+            },
             status: (nextCode: number) => {
               res.status(nextCode);
               return res;

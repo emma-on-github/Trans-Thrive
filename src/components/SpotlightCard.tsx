@@ -1,18 +1,44 @@
 import { ArrowUpRight, Bookmark, Check } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { StoryItem } from '../types/feed';
 import { formatShortPerspective, isSafeHttpUrl } from '../utils/urlSafety';
 
 interface SpotlightCardProps {
   story: StoryItem;
   isSaved: boolean;
+  imageUrl: string;
+  imageAlt: string;
+  fallbackImageUrl?: string;
+  fallbackImageAlt?: string;
   onToggleSave: (id: string) => void;
 }
 
-const SPOTLIGHT_IMAGE_URL = '/src/assets/images/spotlight_community_joy_1795978389816.jpg';
+export function SpotlightCard({
+  story,
+  isSaved,
+  imageUrl,
+  imageAlt,
+  fallbackImageUrl,
+  fallbackImageAlt,
+  onToggleSave,
+}: SpotlightCardProps) {
+  const [activeUrl, setActiveUrl] = useState<string | undefined>(imageUrl);
+  const [activeAlt, setActiveAlt] = useState<string>(imageAlt);
 
-export function SpotlightCard({ story, isSaved, onToggleSave }: SpotlightCardProps) {
-  const [imageError, setImageError] = useState(false);
+  useEffect(() => {
+    setActiveUrl(imageUrl);
+    setActiveAlt(imageAlt);
+  }, [imageUrl, imageAlt]);
+
+  const handleImageError = () => {
+    if (fallbackImageUrl && activeUrl !== fallbackImageUrl) {
+      setActiveUrl(fallbackImageUrl);
+      setActiveAlt(fallbackImageAlt ?? story.title);
+    } else {
+      setActiveUrl(undefined);
+    }
+  };
+
   const safeHref = isSafeHttpUrl(story.url) ? story.url : 'https://www.them.us/';
 
   return (
@@ -20,13 +46,13 @@ export function SpotlightCard({ story, isSaved, onToggleSave }: SpotlightCardPro
       <article className="bg-[#F4F0E8] border border-stone-200 rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
         {/* Visual Anchor */}
         <div className="lg:col-span-7 relative min-h-[260px] sm:min-h-[340px] lg:min-h-full bg-gradient-to-br from-[#E7E2D8] via-[#DCE4DC] to-[#D4DDD3]">
-          {!imageError ? (
+          {activeUrl ? (
             <img
-              src={SPOTLIGHT_IMAGE_URL}
-              alt="Sunlit botanical community conservatory and reading table filled with indoor plants and warm afternoon light"
+              src={activeUrl}
+              alt={activeAlt}
               referrerPolicy="no-referrer"
-              onError={() => setImageError(true)}
-              className="w-full h-64 sm:h-80 lg:h-full object-cover"
+              onError={handleImageError}
+              className="w-full h-64 sm:h-80 lg:h-full object-cover object-top"
             />
           ) : (
             <div className="w-full h-64 sm:h-80 lg:h-full flex flex-col items-center justify-center p-8 text-center">

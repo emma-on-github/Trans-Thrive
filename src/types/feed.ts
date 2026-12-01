@@ -31,6 +31,8 @@ export interface StoryItem {
   sourceName: string;
   publishedAt: string;
   relativeDate: string;
+  imageUrl?: string;
+  imageAlt?: string;
   isSpotlight?: boolean;
 }
 

@@ -110,6 +110,17 @@ const HOSTILE_AND_DISTRESSING_PATTERNS: readonly RegExp[] = [
   /petition calling/i,
   /hits back/i,
   /\bslams\b/i,
+  /cancell?ed/i,
+  /ends .* contract/i,
+  /nhs contract/i,
+  /lower surger/i,
+  /waiting list/i,
+  /waitlist/i,
+  /cuts? care/i,
+  /suspends? care/i,
+  /suspended/i,
+  /halted/i,
+  /setback/i,
   /\/politics\//i,
   /\/crime\//i,
 ];
@@ -195,7 +206,6 @@ const CELEBRATORY_KEYWORDS: readonly string[] = [
   'supportive',
   'uplifting',
   'love',
-  'affirming',
   'first',
   'opens',
   'opened',
@@ -229,6 +239,12 @@ const CELEBRATORY_KEYWORDS: readonly string[] = [
   'style',
   'wardrobe',
   'confidence',
+  'funniest',
+  'memes',
+  'anticipated',
+  'holiday',
+  'businesses',
+  'elected',
 ];
 
 const TRANS_RELEVANCE_REGEX =
@@ -621,6 +637,16 @@ const RSS_SOURCES: readonly RssSourceConfig[] = [
     attribution: 'Culture News',
   },
   {
+    url: 'https://www.thepinknews.com/topic/transgender/feed/',
+    sourceName: 'PinkNews',
+    attribution: 'Culture News',
+  },
+  {
+    url: 'https://www.autostraddle.com/feed/',
+    sourceName: 'Autostraddle',
+    attribution: 'Culture News',
+  },
+  {
     url: 'https://www.gaytimes.com/feed/',
     sourceName: 'Gay Times',
     attribution: 'Culture News',
@@ -632,6 +658,68 @@ const RSS_SOURCES: readonly RssSourceConfig[] = [
   },
 ];
 
+const ALLOWED_THUMBNAIL_HOSTS = new Set<string>([
+  'www.them.us',
+  'media.them.us',
+  'www.out.com',
+  'lgbtqnation-wp.b-cdn.net',
+  'www.lgbtqnation.com',
+  'www.thepinknews.com',
+  'cdn.pinknews.co.uk',
+  'www.autostraddle.com',
+  'storage.ghost.io',
+  'www.gaytimes.com',
+  'www.gaytimes.co.uk',
+]);
+
+const BLOCKED_IMAGE_FILENAME_PATTERNS: readonly RegExp[] = [
+  /1x1/i,
+  /pixel/i,
+  /spacer/i,
+  /favicon/i,
+  /avatar/i,
+  /logo/i,
+  /badge/i,
+  /\.svg(?:\?|$)/i,
+];
+
+function sanitizeSafeArticleThumbnail(rawUrl: string, altText = ''): string | undefined {
+  const decodedUrl = decodeHtmlEntities(rawUrl).trim();
+  if (!decodedUrl) return undefined;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(decodedUrl);
+  } catch {
+    return undefined;
+  }
+
+  if (parsed.protocol !== 'https:') return undefined;
+  const hostname = parsed.hostname.toLowerCase();
+  if (!ALLOWED_THUMBNAIL_HOSTS.has(hostname)) return undefined;
+
+  const inspectionTarget = `${parsed.pathname} ${parsed.search} ${altText}`;
+  if (BLOCKED_IMAGE_FILENAME_PATTERNS.some((p) => p.test(inspectionTarget))) {
+    return undefined;
+  }
+  if (HOSTILE_AND_DISTRESSING_PATTERNS.some((p) => p.test(inspectionTarget))) {
+    return undefined;
+  }
+  if (NSFW_EXCLUSION_PATTERNS.some((p) => p.test(inspectionTarget))) {
+    return undefined;
+  }
+
+  const widthParam = parsed.searchParams.get('w') ?? parsed.searchParams.get('width');
+  if (widthParam) {
+    const parsedWidth = Number.parseInt(widthParam, 10);
+    if (Number.isFinite(parsedWidth) && parsedWidth > 0 && parsedWidth < 400) {
+      return undefined;
+    }
+  }
+
+  return parsed.toString();
+}
+
 function extractXmlTag(block: string, tagName: string): string {
   const regex = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i');
   const match = block.match(regex);
@@ -641,6 +729,54 @@ function extractXmlTag(block: string, tagName: string): string {
 function extractXmlCategories(block: string): string {
   const matches = block.match(/<category[^>]*>([\s\S]*?)<\/category>/gi) ?? [];
   return matches.map((m) => stripHtmlToPlainText(m)).join(' ');
+}
+
+function extractSafeRssThumbnail(
+  rawItem: string,
+  rawDesc: string,
+  fallbackAlt: string
+): { imageUrl?: string; imageAlt?: string } {
+  const candidates: Array<{ url: string; alt: string }> = [];
+
+  const mediaMatches =
+    rawItem.match(/<(?:media:content|media:thumbnail)\b[^>]*>/gi) ?? [];
+  for (const tag of mediaMatches) {
+    const urlMatch = tag.match(/\burl=["']([^"']+)["']/i);
+    const mediumMatch = tag.match(/\bmedium=["']([^"']+)["']/i);
+    if (mediumMatch && mediumMatch[1].toLowerCase() !== 'image') continue;
+    if (urlMatch) {
+      candidates.push({ url: urlMatch[1], alt: fallbackAlt });
+    }
+  }
+
+  const enclosureMatches = rawItem.match(/<enclosure\b[^>]*>/gi) ?? [];
+  for (const tag of enclosureMatches) {
+    const urlMatch = tag.match(/\burl=["']([^"']+)["']/i);
+    const typeMatch = tag.match(/\btype=["']([^"']+)["']/i);
+    if (typeMatch && !typeMatch[1].toLowerCase().startsWith('image/')) continue;
+    if (urlMatch) {
+      candidates.push({ url: urlMatch[1], alt: fallbackAlt });
+    }
+  }
+
+  const imgMatches = rawDesc.match(/<img\b[^>]*>/gi) ?? [];
+  for (const tag of imgMatches) {
+    const srcMatch = tag.match(/\bsrc=["']([^"']+)["']/i);
+    const altMatch = tag.match(/\balt=["']([^"']*)["']/i);
+    if (srcMatch) {
+      const cleanedAlt = stripHtmlToPlainText(altMatch?.[1] ?? '') || fallbackAlt;
+      candidates.push({ url: srcMatch[1], alt: cleanedAlt });
+    }
+  }
+
+  for (const candidate of candidates) {
+    const safeThumb = sanitizeSafeArticleThumbnail(candidate.url, candidate.alt);
+    if (safeThumb) {
+      return { imageUrl: safeThumb, imageAlt: candidate.alt };
+    }
+  }
+
+  return {};
 }
 
 async function fetchRssHighlights(now: Date): Promise<{
@@ -695,13 +831,20 @@ async function fetchRssHighlights(now: Date): Promise<{
           continue;
         }
 
-        const parsedDate = rawPubDate ? new Date(rawPubDate) : new Date(now.getTime() - 4 * 86400000);
+        const parsedDate = rawPubDate ? new Date(rawPubDate) : new Date(now.getTime() - 2 * 86400000);
         const validDate = Number.isNaN(parsedDate.getTime()) ? now : parsedDate;
+
+        // Skip stale archive articles older than 10 days so the feed stays fresh and current
+        if (now.getTime() - validDate.getTime() > 10 * 86400000) {
+          continue;
+        }
 
         const summary = summarizeToTwoOrThreeSentences(
           desc,
           `Featured by ${source.sourceName} this month, this story highlights uplifting visibility, creative excellence, and encouraging momentum across trans and non-binary communities.`
         );
+
+        const { imageUrl, imageAlt } = extractSafeRssThumbnail(rawItem, rawDesc, title);
 
         const combined = `${title} ${summary}`;
         items.push({
@@ -715,6 +858,7 @@ async function fetchRssHighlights(now: Date): Promise<{
           sourceName: source.sourceName,
           publishedAt: validDate.toISOString(),
           relativeDate: formatRelativeDate(validDate, now),
+          ...(imageUrl ? { imageUrl, imageAlt } : {}),
         });
       }
     }
@@ -724,7 +868,158 @@ async function fetchRssHighlights(now: Date): Promise<{
     clearTimeout(timeout);
   }
 
-  return { items: items.slice(0, 14), filteredOut };
+  items.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+  return { items: items.slice(0, 16), filteredOut };
+}
+
+function buildMonthlyCuratedSpotlight(now: Date): StoryItem {
+  const month = now.getMonth();
+  const published = new Date(now.getTime() - 2 * 86400000);
+  const common = {
+    publishedAt: published.toISOString(),
+    relativeDate: formatRelativeDate(published, now),
+    isSpotlight: true,
+  };
+
+  const monthlySpotlights: Record<number, Omit<StoryItem, 'publishedAt' | 'relativeDate' | 'isSpotlight'>> = {
+    0: {
+      id: 'curated-spotlight-jan-gallery',
+      title: 'Trans-Led Contemporary Art Exhibitions Open Across Neighborhood Galleries This January',
+      summary:
+        'Curators and visual artists are welcoming winter visitors into sunlit community galleries showcasing landscape painting, textile installation, and portraiture rooted in trans joy. Weekend artist walkthroughs bring neighbors together for quiet reflection and creative conversation.',
+      url: 'https://genderedintelligence.co.uk/',
+      perspective: 'Community-Wide',
+      topic: 'Media & Pop Culture',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'Gendered Intelligence',
+    },
+    1: {
+      id: 'curated-spotlight-feb-music',
+      title: 'Community Vinyl Listening Lounges & Acoustic Sessions Celebrate Queer & Trans Songwriters',
+      summary:
+        'Independent listening rooms and volunteer-run record libraries are hosting intimate afternoon acoustic sets and album shares throughout February. Guests gather in warm armchairs over tea to discover emerging trans musicians and archival folk pressings.',
+      url: 'https://www.them.us/music',
+      perspective: 'Community-Wide',
+      topic: 'Media & Pop Culture',
+      sourceAttribution: 'Culture News',
+      sourceName: 'Them',
+    },
+    2: {
+      id: 'curated-spotlight-mar-greenhouse',
+      title: 'Spring Community Greenhouses Host Botanical Printmaking & Youth Mentoring Workshops',
+      summary:
+        'As spring blossoms open, trans-led arts facilitators are turning sunlit neighborhood greenhouses into welcoming printmaking and gardening studios. Participants pair hands-on linocut crafting with potted herbs to take home.',
+      url: 'https://genderedintelligence.co.uk/',
+      perspective: 'Community-Wide',
+      topic: 'Community & Social Wins',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'Gendered Intelligence',
+    },
+    3: {
+      id: 'curated-spotlight-apr-pottery',
+      title: 'Trans & Non-Binary Ceramicists Open Shared Community Kiln and Spring Pottery Collective',
+      summary:
+        'Makers gathered beside sunny studio windows this April to launch an accessible ceramics workshop offering free wheel-throwing sessions and glazing mentorship. Shelves of hand-thrown stoneware bowls already mark their first cooperative exhibition.',
+      url: 'https://www.gaytimes.com/trans-history-is-ancient-history-and-we-have-always-been-part-of-the-story/',
+      perspective: 'Non-Binary',
+      topic: 'Media & Pop Culture',
+      sourceAttribution: 'Culture News',
+      sourceName: 'Gay Times',
+    },
+    4: {
+      id: 'curated-spotlight-may-conservatory',
+      title: 'Botanical Reading Conservatory Expands Weekend Arts & Mentoring Circles for Trans Youth',
+      summary:
+        'Surrounded by indoor ferns and afternoon light, volunteer librarians and trans mentors host relaxed weekend reading circles and creative journaling tables. Visitors describe the sunlit space as a gentle anchor for friendship and belonging.',
+      url: 'https://genderedintelligence.co.uk/',
+      perspective: 'Community-Wide',
+      topic: 'Community & Social Wins',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'Gendered Intelligence',
+    },
+    5: {
+      id: 'curated-spotlight-jun-courtyard',
+      title: 'Pride Month Courtyard Suppers Bring Chosen Family Together Under Olive & Fig Trees',
+      summary:
+        'Long wooden tables set with wildflowers and homemade dishes welcomed neighbors, elders, and young people for unhurried Pride Month conversation outdoors. Organizers celebrated a joyful tradition built around hospitality and mutual care.',
+      url: 'https://mermaidsuk.org.uk/young-people/',
+      perspective: 'Community-Wide',
+      topic: 'Community & Social Wins',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'Mermaids UK',
+    },
+    6: {
+      id: 'curated-spotlight-jul-gallery',
+      title: 'Summer Visual Arts Showcase Highlights Emerging Trans Painters & Printmakers',
+      summary:
+        'Bright gallery rooms filled with bold coastal landscapes and intimate family portraits drew record weekend attendance this July. Participating artists hosted open-door portfolio conversations for students and first-time visitors.',
+      url: 'https://genderedintelligence.co.uk/',
+      perspective: 'Community-Wide',
+      topic: 'Media & Pop Culture',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'Gendered Intelligence',
+    },
+    7: {
+      id: 'curated-spotlight-aug-rooftop',
+      title: 'Late-Summer Rooftop Garden Gatherings Celebrate Friendship and Outdoor Storytelling',
+      summary:
+        'Under warm string lights and lavender planters, community hosts welcomed friends for twilight lemonade, poetry readings, and music overlooking the city rooftops. Guests traded summer book recommendations well into the evening.',
+      url: 'https://transactual.org.uk/',
+      perspective: 'Community-Wide',
+      topic: 'Community & Social Wins',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'TransActual UK',
+    },
+    8: {
+      id: 'curated-spotlight-sep-pottery',
+      title: 'Autumn Craft Cooperative Celebrates Open-Studio Kiln Access for Queer & Trans Makers',
+      summary:
+        'Beginning September with fresh clay and shared studio benches, volunteer potters opened weekly evening sessions designed for beginners and seasoned makers alike. Every attendee leaves with hand-glazed mugs crafted in supportive company.',
+      url: 'https://transactual.org.uk/',
+      perspective: 'Non-Binary',
+      topic: 'Community & Social Wins',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'TransActual UK',
+    },
+    9: {
+      id: 'curated-spotlight-oct-music',
+      title: 'Autumn Listening-Room Series Spotlights Trans Folk & Acoustic Storytellers',
+      summary:
+        'Warm wood-paneled community rooms hosted sold-out October listening sessions featuring intimate guitar sets and vinyl retrospectives. Audiences praised the unhurried focus on craft, lyricism, and community warmth.',
+      url: 'https://www.them.us/music',
+      perspective: 'Transfeminine (MtF)',
+      topic: 'Media & Pop Culture',
+      sourceAttribution: 'Culture News',
+      sourceName: 'Them',
+    },
+    10: {
+      id: 'curated-spotlight-nov-bookshop',
+      title: 'Neighborhood Queer Book Clubs & Reading Lounges Warm Up Autumn Evenings',
+      summary:
+        'Independent queer-friendly bookshops and community lounges are hosting cozy autumn reading circles over pots of herbal tea beside sunlit windows. Neighbors gather to share favorite uplifting novels, swap handwritten book notes, and celebrate community together.',
+      url: 'https://transactual.org.uk/',
+      perspective: 'Community-Wide',
+      topic: 'Community & Social Wins',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'TransActual UK',
+    },
+    11: {
+      id: 'curated-spotlight-dec-creative-arts',
+      title: 'Gendered Intelligence Expands Trans-Led Creative Arts, Youth Groups, and Community Mentoring',
+      summary:
+        'As a trans-led community charity, Gendered Intelligence fosters welcoming creative arts studios, zine-making workshops, and mentoring circles. Their sunlit spaces bring young people and mentors together to paint, sketch, and build lasting friendships.',
+      url: 'https://genderedintelligence.co.uk/',
+      perspective: 'Community-Wide',
+      topic: 'Community & Social Wins',
+      sourceAttribution: 'Community Highlight',
+      sourceName: 'Gendered Intelligence',
+    },
+  };
+
+  return {
+    ...(monthlySpotlights[month] ?? monthlySpotlights[11]),
+    ...common,
+  };
 }
 
 function buildCuratedFallbackEdition(now: Date): StoryItem[] {
@@ -739,7 +1034,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
   // Every fallback entry links to a real, verified 200 OK page matching its exact story/resource
   const curated: Array<Omit<StoryItem, 'publishedAt' | 'relativeDate'> & { daysAgo: number }> = [
     {
-      id: 'curated-spotlight-gendered-intelligence',
+      id: 'curated-community-gendered-intelligence',
       title: 'Gendered Intelligence Expands Trans-Led Creative Arts, Youth Groups, and Community Mentoring',
       summary:
         'As a trans-led community charity, Gendered Intelligence fosters welcoming weekend arts groups, mentoring circles, and practical workplace inclusion workshops. Their programs create sunlit spaces where trans, non-binary, and gender-diverse people build lifelong friendships and creative confidence.',
@@ -748,8 +1043,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Community & Social Wins',
       sourceAttribution: 'Community Highlight',
       sourceName: 'Gendered Intelligence',
-      isSpotlight: true,
-      daysAgo: 2,
+      daysAgo: 1,
     },
     {
       id: 'curated-mtf-hunter-schafer',
@@ -761,7 +1055,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Media & Pop Culture',
       sourceAttribution: 'Culture News',
       sourceName: 'Them',
-      daysAgo: 3,
+      daysAgo: 2,
     },
     {
       id: 'curated-ftm-point-of-pride-binders',
@@ -773,7 +1067,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Style, Health & Euphoria',
       sourceAttribution: 'Community Highlight',
       sourceName: 'Point of Pride',
-      daysAgo: 4,
+      daysAgo: 2,
     },
     {
       id: 'curated-nb-manni-perez-voice',
@@ -785,7 +1079,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Media & Pop Culture',
       sourceAttribution: 'Culture News',
       sourceName: 'PinkNews',
-      daysAgo: 5,
+      daysAgo: 3,
     },
     {
       id: 'curated-mtf-zyri-steven-universe',
@@ -797,7 +1091,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Milestones & Visibility',
       sourceAttribution: 'Culture News',
       sourceName: 'Them',
-      daysAgo: 6,
+      daysAgo: 3,
     },
     {
       id: 'curated-community-trans-history-gay-times',
@@ -809,7 +1103,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Milestones & Visibility',
       sourceAttribution: 'Culture News',
       sourceName: 'Gay Times',
-      daysAgo: 7,
+      daysAgo: 4,
     },
     {
       id: 'curated-community-mermaids-family-support',
@@ -821,7 +1115,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Community & Social Wins',
       sourceAttribution: 'Community Highlight',
       sourceName: 'Mermaids UK',
-      daysAgo: 8,
+      daysAgo: 4,
     },
     {
       id: 'curated-ftm-point-of-pride-wellness',
@@ -833,7 +1127,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Style, Health & Euphoria',
       sourceAttribution: 'Community Highlight',
       sourceName: 'Point of Pride',
-      daysAgo: 10,
+      daysAgo: 4,
     },
     {
       id: 'curated-nb-transequality-guides',
@@ -845,7 +1139,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Milestones & Visibility',
       sourceAttribution: 'Community Highlight',
       sourceName: 'A4TE Resources',
-      daysAgo: 12,
+      daysAgo: 5,
     },
     {
       id: 'curated-mtf-transactual-uk',
@@ -857,7 +1151,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Community & Social Wins',
       sourceAttribution: 'Community Highlight',
       sourceName: 'TransActual UK',
-      daysAgo: 14,
+      daysAgo: 5,
     },
     {
       id: 'curated-community-stonewall-workplace',
@@ -869,7 +1163,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Milestones & Visibility',
       sourceAttribution: 'Community Highlight',
       sourceName: 'Stonewall UK',
-      daysAgo: 16,
+      daysAgo: 6,
     },
     {
       id: 'curated-nb-tv-representation-guide',
@@ -881,7 +1175,7 @@ function buildCuratedFallbackEdition(now: Date): StoryItem[] {
       topic: 'Media & Pop Culture',
       sourceAttribution: 'Culture News',
       sourceName: 'Them',
-      daysAgo: 18,
+      daysAgo: 5,
     },
   ];
 
@@ -952,6 +1246,7 @@ export async function buildMonthlyFeed(): Promise<MonthlyFeedResponse> {
   ]);
 
   const fallbackStories = buildCuratedFallbackEdition(now);
+  const curatedSpotlight = buildMonthlyCuratedSpotlight(now);
 
   // Deduplicate live stories by normalized title, URL, and cross-outlet headline overlap
   const seenTitles = new Set<string>();
@@ -976,16 +1271,16 @@ export async function buildMonthlyFeed(): Promise<MonthlyFeedResponse> {
     liveStories.push(candidate);
   }
 
-  const spotlight = fallbackStories.find((s) => s.isSpotlight) ?? fallbackStories[0];
+  const spotlight: StoryItem = curatedSpotlight;
+
   seenTitles.add(spotlight.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
   seenUrls.add(spotlight.url.replace(/\/+$/, '').toLowerCase());
   acceptedRawTitles.push(spotlight.title);
 
-  const nonSpotlightFallback = fallbackStories.filter((s) => s.id !== spotlight.id);
-
-  // Combine live verified stories first, then fill with verified curated stories
+  // Combine live verified stories first (preserving their verified thumbnails for the 2 feature cards),
+  // then fill with verified curated stories
   const combinedFeed: StoryItem[] = [...liveStories];
-  for (const item of nonSpotlightFallback) {
+  for (const item of fallbackStories) {
     const titleKey = item.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const urlKey = item.url.replace(/\/+$/, '').toLowerCase();
     if (

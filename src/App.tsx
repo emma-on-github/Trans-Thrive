@@ -13,23 +13,7 @@ import type {
   StoryItem,
   TopicFilter,
 } from './types/feed';
-
-const FEATURE_IMAGES: Array<{
-  url: string;
-  alt: string;
-  preferredTopic: StoryItem['topic'];
-}> = [
-  {
-    url: '/src/assets/images/editorial_culture_stage_1795978390183.jpg',
-    alt: 'Acoustic guitar and sheet music illuminated by warm amber light on an intimate stage',
-    preferredTopic: 'Media & Pop Culture',
-  },
-  {
-    url: '/src/assets/images/editorial_wellness_style_1795978390125.jpg',
-    alt: 'Tailored linen jacket, botanical skincare glass bottles, and brass hand mirror on a sunlit travertine vanity',
-    preferredTopic: 'Style, Health & Euphoria',
-  },
-];
+import { getSeasonalEditionMedia } from './utils/seasonalMedia';
 
 export default function App() {
   const [feed, setFeed] = useState<MonthlyFeedResponse | null>(null);
@@ -55,7 +39,11 @@ export default function App() {
     setErrorMessage(null);
 
     try {
-      const endpoint = forceRefresh ? '/api/monthly-feed?refresh=1' : '/api/monthly-feed';
+      const now = new Date();
+      const monthKey = `${now.getFullYear()}-${now.getMonth() + 1}`;
+      const endpoint = forceRefresh
+        ? `/api/monthly-feed?m=${monthKey}&refresh=1`
+        : `/api/monthly-feed?m=${monthKey}`;
       const response = await fetch(endpoint, {
         headers: { Accept: 'application/json' },
       });
@@ -98,6 +86,16 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const seasonalMedia = useMemo(() => {
+    const parsedDate = feed?.edition.generatedAt
+      ? new Date(feed.edition.generatedAt)
+      : new Date();
+    const monthIndex = Number.isNaN(parsedDate.getTime())
+      ? new Date().getMonth()
+      : parsedDate.getMonth();
+    return getSeasonalEditionMedia(monthIndex);
+  }, [feed]);
+
   const allPool = useMemo(() => {
     if (!feed) return [];
     // When viewing Saved Only, include spotlight if it was saved
@@ -130,27 +128,58 @@ export default function App() {
     });
   }, [allPool, showingSavedOnly, savedIds, selectedPerspective, selectedTopic, searchQuery]);
 
-  // Assign our 2 featured editorial photographs to the first matching slots for visual rhythm
+  // Assign the 2 lead feature slots using live SFW thumbnails when available, with seasonal curated fallbacks
   const featureAssignments = useMemo(() => {
-    const map = new Map<string, { url: string; alt: string }>();
-    if (showingSavedOnly || selectedPerspective !== 'All Stories' || selectedTopic !== 'All Topics' || searchQuery.trim().length > 0) {
+    const map = new Map<
+      string,
+      {
+        primaryUrl: string;
+        primaryAlt: string;
+        fallbackUrl: string;
+        fallbackAlt: string;
+      }
+    >();
+
+    if (
+      showingSavedOnly ||
+      selectedPerspective !== 'All Stories' ||
+      selectedTopic !== 'All Topics' ||
+      searchQuery.trim().length > 0
+    ) {
       return map;
     }
 
     const usedStoryIds = new Set<string>();
-    for (const asset of FEATURE_IMAGES) {
+    for (const fallbackAsset of seasonalMedia.featureFallbacks) {
       const match =
         filteredStories.find(
-          (s) => s.topic === asset.preferredTopic && !usedStoryIds.has(s.id)
-        ) ?? filteredStories.find((s) => !usedStoryIds.has(s.id));
+          (s) => Boolean(s.imageUrl) && s.topic === fallbackAsset.preferredTopic && !usedStoryIds.has(s.id)
+        ) ??
+        filteredStories.find((s) => Boolean(s.imageUrl) && !usedStoryIds.has(s.id)) ??
+        filteredStories.find(
+          (s) => s.topic === fallbackAsset.preferredTopic && !usedStoryIds.has(s.id)
+        ) ??
+        filteredStories.find((s) => !usedStoryIds.has(s.id));
 
       if (match) {
         usedStoryIds.add(match.id);
-        map.set(match.id, { url: asset.url, alt: asset.alt });
+        map.set(match.id, {
+          primaryUrl: match.imageUrl ?? fallbackAsset.url,
+          primaryAlt: match.imageUrl ? (match.imageAlt ?? match.title) : fallbackAsset.alt,
+          fallbackUrl: fallbackAsset.url,
+          fallbackAlt: fallbackAsset.alt,
+        });
       }
     }
     return map;
-  }, [filteredStories, showingSavedOnly, selectedPerspective, selectedTopic, searchQuery]);
+  }, [
+    filteredStories,
+    seasonalMedia,
+    showingSavedOnly,
+    selectedPerspective,
+    selectedTopic,
+    searchQuery,
+  ]);
 
   // Order featured image stories into the leading 2-column feature row when unfiltered
   const { leadFeatures, archiveStories } = useMemo(() => {
@@ -231,6 +260,14 @@ export default function App() {
               <SpotlightCard
                 story={feed.spotlight}
                 isSaved={savedIds.includes(feed.spotlight.id)}
+                imageUrl={feed.spotlight.imageUrl ?? seasonalMedia.spotlight.url}
+                imageAlt={
+                  feed.spotlight.imageUrl
+                    ? (feed.spotlight.imageAlt ?? feed.spotlight.title)
+                    : seasonalMedia.spotlight.alt
+                }
+                fallbackImageUrl={seasonalMedia.spotlight.url}
+                fallbackImageAlt={seasonalMedia.spotlight.alt}
                 onToggleSave={toggleSaveStory}
               />
             )}
@@ -308,8 +345,10 @@ export default function App() {
                             key={story.id}
                             story={story}
                             isSaved={savedIds.includes(story.id)}
-                            featuredImageUrl={featureImg?.url}
-                            featuredImageAlt={featureImg?.alt}
+                            featuredImageUrl={featureImg?.primaryUrl}
+                            featuredImageAlt={featureImg?.primaryAlt}
+                            fallbackImageUrl={featureImg?.fallbackUrl}
+                            fallbackImageAlt={featureImg?.fallbackAlt}
                             onToggleSave={toggleSaveStory}
                           />
                         );

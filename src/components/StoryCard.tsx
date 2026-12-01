@@ -1,5 +1,5 @@
 import { ArrowUpRight, Bookmark, Check } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { StoryItem } from '../types/feed';
 import { formatShortPerspective, isSafeHttpUrl } from '../utils/urlSafety';
 
@@ -8,6 +8,8 @@ interface StoryCardProps {
   isSaved: boolean;
   featuredImageUrl?: string;
   featuredImageAlt?: string;
+  fallbackImageUrl?: string;
+  fallbackImageAlt?: string;
   onToggleSave: (id: string) => void;
 }
 
@@ -16,21 +18,39 @@ export function StoryCard({
   isSaved,
   featuredImageUrl,
   featuredImageAlt,
+  fallbackImageUrl,
+  fallbackImageAlt,
   onToggleSave,
 }: StoryCardProps) {
-  const [imageError, setImageError] = useState(false);
+  const [activeUrl, setActiveUrl] = useState<string | undefined>(featuredImageUrl);
+  const [activeAlt, setActiveAlt] = useState<string>(featuredImageAlt ?? story.title);
+
+  useEffect(() => {
+    setActiveUrl(featuredImageUrl);
+    setActiveAlt(featuredImageAlt ?? story.title);
+  }, [featuredImageUrl, featuredImageAlt, story.title]);
+
+  const handleImageError = () => {
+    if (fallbackImageUrl && activeUrl !== fallbackImageUrl) {
+      setActiveUrl(fallbackImageUrl);
+      setActiveAlt(fallbackImageAlt ?? story.title);
+    } else {
+      setActiveUrl(undefined);
+    }
+  };
+
   const safeHref = isSafeHttpUrl(story.url) ? story.url : 'https://www.them.us/';
 
   return (
     <article className="bg-white border border-stone-200 rounded-xl overflow-hidden flex flex-col justify-between transition-colors duration-150 hover:border-stone-300">
       <div>
-        {featuredImageUrl && !imageError && (
+        {activeUrl && (
           <div className="aspect-[4/3] w-full bg-[#F4F0E8] border-b border-stone-200 overflow-hidden">
             <img
-              src={featuredImageUrl}
-              alt={featuredImageAlt ?? story.title}
+              src={activeUrl}
+              alt={activeAlt}
               referrerPolicy="no-referrer"
-              onError={() => setImageError(true)}
+              onError={handleImageError}
               className="w-full h-full object-cover"
             />
           </div>
