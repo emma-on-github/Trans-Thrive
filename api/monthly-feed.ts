@@ -698,6 +698,16 @@ function sanitizeSafeArticleThumbnail(rawUrl: string, altText = ''): string | un
   const hostname = parsed.hostname.toLowerCase();
   if (!ALLOWED_THUMBNAIL_HOSTS.has(hostname)) return undefined;
 
+  // Repair RSS feeds (e.g., PinkNews) that duplicate the hostname inside the URL pathname
+  const bareHost = hostname.replace(/^www\./, '');
+  const lowerPath = parsed.pathname.toLowerCase();
+  for (const prefix of [`/${hostname}/`, `/www.${bareHost}/`, `/${bareHost}/`]) {
+    if (lowerPath.startsWith(prefix)) {
+      parsed.pathname = parsed.pathname.slice(prefix.length - 1);
+      break;
+    }
+  }
+
   const inspectionTarget = `${parsed.pathname} ${parsed.search} ${altText}`;
   if (BLOCKED_IMAGE_FILENAME_PATTERNS.some((p) => p.test(inspectionTarget))) {
     return undefined;
@@ -817,8 +827,9 @@ async function fetchRssHighlights(now: Date): Promise<{
         const rawLink = stripHtmlToPlainText(extractXmlTag(rawItem, 'link'));
         const rawPubDate = stripHtmlToPlainText(extractXmlTag(rawItem, 'pubDate'));
         const categories = extractXmlCategories(rawItem);
-        const rawDesc =
-          extractXmlTag(rawItem, 'description') || extractXmlTag(rawItem, 'content:encoded');
+        const rawDescriptionTag = extractXmlTag(rawItem, 'description');
+        const rawContentTag = extractXmlTag(rawItem, 'content:encoded');
+        const rawDesc = rawDescriptionTag || rawContentTag;
         const desc = stripHtmlToPlainText(rawDesc);
 
         if (!title) continue;
@@ -844,7 +855,8 @@ async function fetchRssHighlights(now: Date): Promise<{
           `Featured by ${source.sourceName} this month, this story highlights uplifting visibility, creative excellence, and encouraging momentum across trans and non-binary communities.`
         );
 
-        const { imageUrl, imageAlt } = extractSafeRssThumbnail(rawItem, rawDesc, title);
+        const rawMediaHtml = `${rawDescriptionTag} ${rawContentTag}`;
+        const { imageUrl, imageAlt } = extractSafeRssThumbnail(rawItem, rawMediaHtml, title);
 
         const combined = `${title} ${summary}`;
         items.push({

@@ -10,7 +10,6 @@ import { StoryCard } from './components/StoryCard';
 import type {
   MonthlyFeedResponse,
   PerspectiveFilter,
-  StoryItem,
   TopicFilter,
 } from './types/feed';
 import { getSeasonalEditionMedia } from './utils/seasonalMedia';
@@ -86,15 +85,19 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const seasonalMedia = useMemo(() => {
+  const currentMonthIndex = useMemo(() => {
     const parsedDate = feed?.edition.generatedAt
       ? new Date(feed.edition.generatedAt)
       : new Date();
-    const monthIndex = Number.isNaN(parsedDate.getTime())
+    return Number.isNaN(parsedDate.getTime())
       ? new Date().getMonth()
       : parsedDate.getMonth();
-    return getSeasonalEditionMedia(monthIndex);
   }, [feed]);
+
+  const seasonalMedia = useMemo(
+    () => getSeasonalEditionMedia(currentMonthIndex),
+    [currentMonthIndex]
+  );
 
   const allPool = useMemo(() => {
     if (!feed) return [];
@@ -127,69 +130,6 @@ export default function App() {
       return true;
     });
   }, [allPool, showingSavedOnly, savedIds, selectedPerspective, selectedTopic, searchQuery]);
-
-  // Assign the 2 lead feature slots using live SFW thumbnails when available, with seasonal curated fallbacks
-  const featureAssignments = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        primaryUrl: string;
-        primaryAlt: string;
-        fallbackUrl: string;
-        fallbackAlt: string;
-      }
-    >();
-
-    if (
-      showingSavedOnly ||
-      selectedPerspective !== 'All Stories' ||
-      selectedTopic !== 'All Topics' ||
-      searchQuery.trim().length > 0
-    ) {
-      return map;
-    }
-
-    const usedStoryIds = new Set<string>();
-    for (const fallbackAsset of seasonalMedia.featureFallbacks) {
-      const match =
-        filteredStories.find(
-          (s) => Boolean(s.imageUrl) && s.topic === fallbackAsset.preferredTopic && !usedStoryIds.has(s.id)
-        ) ??
-        filteredStories.find((s) => Boolean(s.imageUrl) && !usedStoryIds.has(s.id)) ??
-        filteredStories.find(
-          (s) => s.topic === fallbackAsset.preferredTopic && !usedStoryIds.has(s.id)
-        ) ??
-        filteredStories.find((s) => !usedStoryIds.has(s.id));
-
-      if (match) {
-        usedStoryIds.add(match.id);
-        map.set(match.id, {
-          primaryUrl: match.imageUrl ?? fallbackAsset.url,
-          primaryAlt: match.imageUrl ? (match.imageAlt ?? match.title) : fallbackAsset.alt,
-          fallbackUrl: fallbackAsset.url,
-          fallbackAlt: fallbackAsset.alt,
-        });
-      }
-    }
-    return map;
-  }, [
-    filteredStories,
-    seasonalMedia,
-    showingSavedOnly,
-    selectedPerspective,
-    selectedTopic,
-    searchQuery,
-  ]);
-
-  // Order featured image stories into the leading 2-column feature row when unfiltered
-  const { leadFeatures, archiveStories } = useMemo(() => {
-    if (featureAssignments.size === 0) {
-      return { leadFeatures: [] as StoryItem[], archiveStories: filteredStories };
-    }
-    const leads = filteredStories.filter((s) => featureAssignments.has(s.id));
-    const rest = filteredStories.filter((s) => !featureAssignments.has(s.id));
-    return { leadFeatures: leads, archiveStories: rest };
-  }, [filteredStories, featureAssignments]);
 
   const showSpotlight =
     Boolean(feed?.spotlight) &&
@@ -335,39 +275,15 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <div className="space-y-8">
-                  {leadFeatures.length > 0 && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      {leadFeatures.map((story) => {
-                        const featureImg = featureAssignments.get(story.id);
-                        return (
-                          <StoryCard
-                            key={story.id}
-                            story={story}
-                            isSaved={savedIds.includes(story.id)}
-                            featuredImageUrl={featureImg?.primaryUrl}
-                            featuredImageAlt={featureImg?.primaryAlt}
-                            fallbackImageUrl={featureImg?.fallbackUrl}
-                            fallbackImageAlt={featureImg?.fallbackAlt}
-                            onToggleSave={toggleSaveStory}
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {archiveStories.length > 0 && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                      {archiveStories.map((story) => (
-                        <StoryCard
-                          key={story.id}
-                          story={story}
-                          isSaved={savedIds.includes(story.id)}
-                          onToggleSave={toggleSaveStory}
-                        />
-                      ))}
-                    </div>
-                  )}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {filteredStories.map((story) => (
+                    <StoryCard
+                      key={story.id}
+                      story={story}
+                      isSaved={savedIds.includes(story.id)}
+                      onToggleSave={toggleSaveStory}
+                    />
+                  ))}
                 </div>
               )}
             </section>

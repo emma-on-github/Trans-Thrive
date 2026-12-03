@@ -6,74 +6,68 @@ import { formatShortPerspective, isSafeHttpUrl } from '../utils/urlSafety';
 interface StoryCardProps {
   story: StoryItem;
   isSaved: boolean;
-  featuredImageUrl?: string;
-  featuredImageAlt?: string;
-  fallbackImageUrl?: string;
-  fallbackImageAlt?: string;
   onToggleSave: (id: string) => void;
 }
 
-export function StoryCard({
-  story,
-  isSaved,
-  featuredImageUrl,
-  featuredImageAlt,
-  fallbackImageUrl,
-  fallbackImageAlt,
-  onToggleSave,
-}: StoryCardProps) {
-  const [activeUrl, setActiveUrl] = useState<string | undefined>(featuredImageUrl);
-  const [activeAlt, setActiveAlt] = useState<string>(featuredImageAlt ?? story.title);
+type ThumbnailStage = 'proxy' | 'direct' | 'hidden';
+
+export function StoryCard({ story, isSaved, onToggleSave }: StoryCardProps) {
+  const hasThumbnail = Boolean(story.imageUrl && isSafeHttpUrl(story.imageUrl));
+  const [thumbStage, setThumbStage] = useState<ThumbnailStage>(hasThumbnail ? 'proxy' : 'hidden');
 
   useEffect(() => {
-    setActiveUrl(featuredImageUrl);
-    setActiveAlt(featuredImageAlt ?? story.title);
-  }, [featuredImageUrl, featuredImageAlt, story.title]);
+    setThumbStage(hasThumbnail ? 'proxy' : 'hidden');
+  }, [hasThumbnail, story.imageUrl]);
 
-  const handleImageError = () => {
-    if (fallbackImageUrl && activeUrl !== fallbackImageUrl) {
-      setActiveUrl(fallbackImageUrl);
-      setActiveAlt(fallbackImageAlt ?? story.title);
-    } else {
-      setActiveUrl(undefined);
-    }
+  const activeThumbUrl =
+    thumbStage === 'proxy' && story.imageUrl
+      ? `/api/thumbnail?url=${encodeURIComponent(story.imageUrl)}`
+      : thumbStage === 'direct' && story.imageUrl
+        ? story.imageUrl
+        : undefined;
+
+  const handleThumbError = () => {
+    setThumbStage((prev) => (prev === 'proxy' ? 'direct' : 'hidden'));
   };
 
   const safeHref = isSafeHttpUrl(story.url) ? story.url : 'https://www.them.us/';
 
   return (
     <article className="bg-white border border-stone-200 rounded-xl overflow-hidden flex flex-col justify-between transition-colors duration-150 hover:border-stone-300">
-      <div>
-        {activeUrl && (
-          <div className="aspect-[4/3] w-full bg-[#F4F0E8] border-b border-stone-200 overflow-hidden">
-            <img
-              src={activeUrl}
-              alt={activeAlt}
-              referrerPolicy="no-referrer"
-              onError={handleImageError}
-              className="w-full h-full object-cover"
-            />
-          </div>
-        )}
+      <div className="p-6 sm:p-7">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            {/* Unboxed editorial metadata kicker */}
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-stone-500 mb-2.5">
+              <span className="text-[#14532D] font-semibold">
+                {formatShortPerspective(story.perspective)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{story.topic}</span>
+            </div>
 
-        <div className="p-6 sm:p-7">
-          {/* Unboxed editorial metadata kicker */}
-          <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-stone-500 mb-3">
-            <span className="text-[#14532D] font-semibold">
-              {formatShortPerspective(story.perspective)}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{story.topic}</span>
+            <h3 className="font-serif text-xl sm:text-[1.3rem] font-medium text-stone-900 leading-snug text-balance">
+              {story.title}
+            </h3>
           </div>
 
-          <h3 className="font-serif text-xl sm:text-[1.35rem] font-medium text-stone-900 leading-snug text-balance">
-            {story.title}
-          </h3>
-
-          <p className="mt-3 text-[15px] text-stone-700 leading-relaxed">
-            {story.summary}
-          </p>
+          {activeThumbUrl && (
+            <div className="w-20 h-20 sm:w-22 sm:h-22 rounded-lg bg-[#F4F0E8] border border-stone-200 overflow-hidden shrink-0 mt-0.5">
+              <img
+                src={activeThumbUrl}
+                alt={story.imageAlt ?? story.title}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={handleThumbError}
+                className="w-full h-full object-cover object-top"
+              />
+            </div>
+          )}
         </div>
+
+        <p className="mt-3 text-[15px] text-stone-700 leading-relaxed">
+          {story.summary}
+        </p>
       </div>
 
       <div className="px-6 sm:px-7 pb-6 pt-4 border-t border-stone-100 flex flex-col gap-3.5">

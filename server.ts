@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import handler from './api/monthly-feed.ts';
+import thumbnailHandler from './api/thumbnail.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,6 +48,50 @@ async function startServer(): Promise<void> {
               res.json(body);
             },
           };
+        },
+        json: (body: unknown) => {
+          res.json(body);
+        },
+      }
+    );
+  });
+
+  app.get('/api/thumbnail', async (req, res) => {
+    await thumbnailHandler(
+      {
+        method: req.method,
+        query: req.query as Record<string, string | string[] | undefined>,
+      },
+      {
+        setHeader: (name: string, value: string) => {
+          res.setHeader(name, value);
+        },
+        status: (code: number) => {
+          res.status(code);
+          return {
+            setHeader: (name: string, value: string) => {
+              res.setHeader(name, value);
+            },
+            status: (nextCode: number) => {
+              res.status(nextCode);
+              return res;
+            },
+            send: (body: Buffer) => {
+              res.send(body);
+            },
+            end: (body?: Buffer | string) => {
+              res.end(body);
+            },
+            json: (body: unknown) => {
+              res.json(body);
+            },
+          };
+        },
+        send: (body: Buffer) => {
+          res.send(body);
+        },
+        end: (body?: Buffer | string) => {
+          res.end(body);
         },
         json: (body: unknown) => {
           res.json(body);
